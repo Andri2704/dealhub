@@ -1,0 +1,248 @@
+/* DealHub on Supabase: provides window.claude.use('db' | 'user' | 'assets')
+   on top of supabase-js, plus the sign-in screen. */
+(() => {
+  const SB_URL = 'https://auxqeblnkagpygchiggw.supabase.co';
+  const SB_KEY = 'sb_publishable_S_WmFPMDBVIozMLfvEFDnA_i0Pjw9FZ';
+  const sb = window.supabase.createClient(SB_URL, SB_KEY);
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  let session = null, resolveReady;
+  const ready = new Promise(r => (resolveReady = r));
+
+  /* ---------- db ---------- */
+  const split = p => { const i = p.indexOf('/'); return [p.slice(0, i), p.slice(i + 1)]; };
+  const snapDoc = (id, data) => ({ id, exists: data != null, data: () => data, metadata: { fromCache: false } });
+  const fail = e => { throw new Error(e.message || 'Supabase error'); };
+  let chan = 0;
+
+  function watch(col, onChange) {
+    const ch = sb.channel('dh-' + col + '-' + (++chan))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'docs', filter: 'col=eq.' + col }, onChange)
+      .subscribe();
+    return () => sb.removeChannel(ch);
+  }
+  function debounce(fn, ms) { let t; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; }
+
+  const db = {
+    collection(col) {
+      const load = async () => {
+        const { data, error } = await sb.from('docs').select('id,data').eq('col', col);
+        if (error) fail(error);
+        return { docs: data.map(r => snapDoc(r.id, r.data)), size: data.length, empty: !data.length, metadata: { fromCache: false } };
+      };
+      return {
+        get: load,
+        onSnapshot(cb, err) {
+          const run = () => load().then(cb, e => err && err(e));
+          run();
+          return watch(col, debounce(run, 150));
+        }
+      };
+    },
+    doc(path) {
+      const [col, id] = split(path);
+      const load = async () => {
+        const { data, error } = await sb.from('docs').select('data').eq('col', col).eq('id', id).maybeSingle();
+        if (error) fail(error);
+        return snapDoc(id, data ? data.data : null);
+      };
+      return {
+        id,
+        get: load,
+        async set(obj) {
+          const { error } = await sb.from('docs').upsert({ col, id, data: JSON.parse(JSON.stringify(obj)) });
+          if (error) fail(error);
+        },
+        async update(obj) {
+          const cur = await load();
+          const { error } = await sb.from('docs').update({ data: { ...(cur.data() || {}), ...obj } }).eq('col', col).eq('id', id);
+          if (error) fail(error);
+        },
+        async delete() {
+          const { error } = await sb.from('docs').delete().eq('col', col).eq('id', id);
+          if (error) fail(error);
+        },
+        onSnapshot(cb, err) {
+          const run = () => load().then(cb, e => err && err(e));
+          run();
+          return watch(col, p => { const r = p.new && p.new.id ? p.new : p.old; if (!r || r.id === id) run(); });
+        }
+      };
+    }
+  };
+
+  /* ---------- user ---------- */
+  const COLORS = ['#1e4299', '#1f93a8', '#3b58a7', '#2f86c8', '#5d6a84', '#1f9e8f'];
+  const colorOf = id => COLORS[[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+  const avatar = (name, id) => {
+    const ini = (name || '?').split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" rx="32" fill="${colorOf(id)}"/><text x="32" y="41" font-family="Arial" font-size="24" font-weight="700" fill="#fff" text-anchor="middle">${esc(ini)}</text></svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  };
+  const toProfile = (p, id) => ({
+    id, name: p?.name || '', email: p?.email || null, avatarUrl: avatar(p?.name || p?.email, id),
+    color: colorOf(id), isMe: id === session?.user?.id, guest: false, roles: null
+  });
+  async function myRole() {
+    const { data } = await sb.from('docs').select('data').eq('col', 'users').eq('id', session.user.id).maybeSingle();
+    return data?.data?.role || 'none';
+  }
+  const user = {
+    async id() { return session?.user?.id || null; },
+    async me() {
+      const id = session.user.id, role = await myRole();
+      const { data: p } = await sb.from('profiles').select('name,email').eq('id', id).maybeSingle();
+      const name = p?.name || session.user.email;
+      return { id, name, email: session.user.email, avatarUrl: avatar(name, id), color: colorOf(id), isOwner: role === 'admin', canEdit: role === 'admin' };
+    },
+    async isOwner() { return (await myRole()) === 'admin'; },
+    async canEdit() { return (await myRole()) === 'admin'; },
+    async can() { return null; },
+    async name() { return (await this.me()).name; },
+    async email() { return session?.user?.email || null; },
+    async profiles(ids) {
+      ids = [...new Set([].concat(ids || []))];
+      const real = ids.filter(i => UUID.test(i));
+      const out = {};
+      if (real.length) {
+        const { data } = await sb.from('profiles').select('id,name,email').in('id', real);
+        (data || []).forEach(p => (out[p.id] = toProfile(p, p.id)));
+      }
+      ids.forEach(i => { if (!out[i]) out[i] = toProfile(null, i); });
+      return out;
+    },
+    async search(q) {
+      let qy = sb.from('profiles').select('id,name,email').order('name').limit(8);
+      q = (q || '').trim().replace(/[%,()]/g, '');
+      if (q) qy = qy.or(`name.ilike.%${q}%,email.ilike.%${q}%`);
+      const { data } = await qy;
+      return (data || []).map(p => ({ ...toProfile(p, p.id), name: p.name || p.email }));
+    }
+  };
+
+  /* ---------- assets (private bucket, opened through signed URLs) ---------- */
+  const assets = {
+    async upload(file) {
+      const safe = (file.name || 'dokumen').replace(/[^\w.\-]+/g, '_').slice(-80);
+      const path = `${session.user.id}/${crypto.randomUUID()}-${safe}`;
+      const { error } = await sb.storage.from('docs').upload(path, file, { contentType: file.type || 'application/octet-stream' });
+      if (error) fail(error);
+      return { id: path, url: '/_blob/' + path, sizeBytes: file.size, contentType: file.type };
+    },
+    async list() { return { assets: [], usage: {} }; },
+    async delete(id) { const { error } = await sb.storage.from('docs').remove([id]); if (error) fail(error); }
+  };
+  document.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('a[href^="/_blob/"]');
+    if (!a) return;
+    e.preventDefault();
+    const w = window.open('', '_blank');
+    const path = decodeURIComponent(a.getAttribute('href').slice(7));
+    sb.storage.from('docs').createSignedUrl(path, 300).then(({ data, error }) => {
+      if (error || !data) { if (w) w.close(); alert('Dokumen tidak bisa dibuka: ' + (error?.message || '')); return; }
+      if (w) w.location = data.signedUrl; else location.href = data.signedUrl;
+    });
+  }, true);
+
+  window.claude = { use: async name => { await ready; return { db, user, assets }[name] || null; } };
+
+  /* ---------- sign-in screen ---------- */
+  const css = `
+  .dh-auth{position:fixed;inset:0;z-index:100;display:grid;place-items:center;padding:20px;background:linear-gradient(105deg,#1f93a8 0%,#2f86c8 32%,#3b58a7 66%,#1b3f96 100%);font:16px/1.5 Inter,system-ui,sans-serif;color:#0d1b36;overflow:auto}
+  .dh-card{background:#fff;border-radius:14px;width:min(420px,100%);padding:28px;box-shadow:0 20px 60px rgb(0 0 0 / .25)}
+  .dh-card img{height:42px;display:block;margin-bottom:14px}
+  .dh-card h1{font:700 30px/1.1 "Space Grotesk",Inter,sans-serif;margin:0}
+  .dh-card p{margin:6px 0 18px;color:#4a5b77;font-size:14px}
+  .dh-tabs{display:flex;gap:6px;background:#eef6fb;border-radius:10px;padding:4px;margin-bottom:16px}
+  .dh-tabs button{flex:1;border:0;background:transparent;border-radius:8px;min-height:40px;font:600 15px Inter,sans-serif;color:#4a5b77;cursor:pointer}
+  .dh-tabs button[aria-selected=true]{background:#fff;color:#1e4299;box-shadow:0 1px 4px rgb(0 0 0 / .12)}
+  .dh-card label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#4a5b77;margin-bottom:12px}
+  .dh-card input{font:16px Inter,sans-serif;min-height:46px;padding:8px 12px;border:1px solid #d2e2ee;border-radius:8px;color:#0d1b36;background:#fff}
+  .dh-card input:focus{outline:3px solid #3eb9c5;outline-offset:1px}
+  .dh-go{width:100%;min-height:48px;border:0;border-radius:8px;background:#1e4299;color:#fff;font:600 16px Inter,sans-serif;cursor:pointer;margin-top:4px}
+  .dh-go:disabled{opacity:.6}
+  .dh-link{background:none;border:0;color:#1e4299;font:600 14px Inter,sans-serif;cursor:pointer;padding:8px 0;margin-top:6px}
+  .dh-msg{font-size:14px;margin-top:12px;min-height:20px}.dh-msg.err{color:#d1243a}.dh-msg.ok{color:#0b7d48}
+  .dh-out{margin-left:8px;min-height:32px!important;padding:0 12px!important;border-radius:99px!important;font-size:13px!important;background:rgb(255 255 255 / .16)!important;color:#fff!important;border:1px solid rgb(255 255 255 / .4)!important}`;
+  let mode = 'in', box;
+  function render() {
+    const T = { in: 'Masuk', up: 'Daftar', reset: 'Lupa password', newpw: 'Password baru' };
+    box.innerHTML = `<form class="dh-card" novalidate>
+      <img src="logo.png" alt="TMS">
+      <h1>DealHub</h1>
+      <p>TMS Consulting · Presales &amp; Solution Architect</p>
+      ${mode === 'in' || mode === 'up' ? `<div class="dh-tabs" role="tablist"><button type="button" role="tab" data-m="in" aria-selected="${mode === 'in'}">Masuk</button><button type="button" role="tab" data-m="up" aria-selected="${mode === 'up'}">Daftar</button></div>` : `<p style="margin-top:-6px"><b>${T[mode]}</b></p>`}
+      ${mode === 'up' ? '<label>Nama lengkap<input id="dh-name" autocomplete="name" required></label>' : ''}
+      ${mode !== 'newpw' ? '<label>Email kantor<input id="dh-email" type="email" autocomplete="email" required></label>' : ''}
+      ${mode === 'in' || mode === 'up' || mode === 'newpw' ? `<label>Password<input id="dh-pw" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" minlength="8" required></label>` : ''}
+      <button class="dh-go" type="submit">${{ in: 'Masuk', up: 'Buat akun', reset: 'Kirim link reset', newpw: 'Simpan password' }[mode]}</button>
+      ${mode === 'in' ? '<button type="button" class="dh-link" data-m="reset">Lupa password?</button>' : mode === 'reset' ? '<button type="button" class="dh-link" data-m="in">Kembali ke halaman masuk</button>' : ''}
+      ${mode === 'up' ? '<p style="margin:10px 0 0;font-size:13px">Setelah mendaftar, admin DealHub perlu memberi role Anda (Presales, Account Manager atau Approver).</p>' : ''}
+      <div class="dh-msg" id="dh-msg" role="status"></div>
+    </form>`;
+    const f = box.querySelector('form');
+    f.querySelectorAll('[data-m]').forEach(b => (b.onclick = () => { mode = b.dataset.m; render(); }));
+    f.onsubmit = submit;
+    (f.querySelector('input') || f.querySelector('button')).focus();
+  }
+  const msg = (t, ok) => { const m = box.querySelector('#dh-msg'); m.textContent = t; m.className = 'dh-msg ' + (ok ? 'ok' : 'err'); };
+  async function submit(e) {
+    e.preventDefault();
+    const v = id => (box.querySelector('#' + id)?.value || '').trim();
+    const btn = box.querySelector('.dh-go'); btn.disabled = true;
+    try {
+      if (mode === 'in') {
+        const { error } = await sb.auth.signInWithPassword({ email: v('dh-email'), password: box.querySelector('#dh-pw').value });
+        if (error) msg(error.message === 'Invalid login credentials' ? 'Email atau password salah.' : error.message);
+      } else if (mode === 'up') {
+        if (!v('dh-name')) { msg('Isi nama lengkap.'); return; }
+        const pw = box.querySelector('#dh-pw').value;
+        if (pw.length < 8) { msg('Password minimal 8 karakter.'); return; }
+        const { data, error } = await sb.auth.signUp({ email: v('dh-email'), password: pw, options: { data: { name: v('dh-name') }, emailRedirectTo: location.origin } });
+        if (error) msg(error.message);
+        else if (!data.session) msg('Akun dibuat. Cek email Anda untuk konfirmasi, lalu masuk.', true);
+      } else if (mode === 'reset') {
+        const { error } = await sb.auth.resetPasswordForEmail(v('dh-email'), { redirectTo: location.origin });
+        if (error) msg(error.message); else msg('Link reset password sudah dikirim ke email Anda.', true);
+      } else if (mode === 'newpw') {
+        const pw = box.querySelector('#dh-pw').value;
+        if (pw.length < 8) { msg('Password minimal 8 karakter.'); return; }
+        const { error } = await sb.auth.updateUser({ password: pw });
+        if (error) msg(error.message); else { msg('Password tersimpan.', true); setTimeout(() => location.replace(location.origin), 800); }
+      }
+    } finally { btn.disabled = false; }
+  }
+  function showAuth(m) {
+    mode = m || 'in';
+    if (!box) {
+      const st = document.createElement('style'); st.textContent = css; document.head.append(st);
+      box = document.createElement('div'); box.className = 'dh-auth'; document.body.append(box);
+    }
+    box.hidden = false; render();
+  }
+  function hideAuth() { if (box) box.hidden = true; }
+  function addLogout() {
+    const add = () => {
+      const brand = document.querySelector('.brand');
+      if (!brand || brand.querySelector('.dh-out')) return;
+      const b = document.createElement('button'); b.className = 'dh-out'; b.type = 'button'; b.textContent = 'Keluar';
+      b.onclick = () => sb.auth.signOut();
+      const who = brand.querySelector('#who'); if (who) who.after(b); else brand.append(b);
+    };
+    add(); new MutationObserver(add).observe(document.body, { childList: true, subtree: true });
+  }
+
+  async function boot() {
+    const st = document.createElement('style'); st.textContent = css; document.head.append(st);
+    sb.auth.onAuthStateChange((ev, s) => {
+      if (ev === 'PASSWORD_RECOVERY') { showAuth('newpw'); return; }
+      if (ev === 'SIGNED_OUT') { location.reload(); return; }
+      if (s && !session) { session = s; hideAuth(); addLogout(); resolveReady(); }
+    });
+    const { data } = await sb.auth.getSession();
+    if (data.session && !session) { session = data.session; addLogout(); resolveReady(); }
+    else if (!data.session) showAuth('in');
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();
