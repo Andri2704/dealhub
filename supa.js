@@ -194,14 +194,17 @@
     try {
       if (mode === 'in') {
         const { error } = await sb.auth.signInWithPassword({ email: v('dh-email'), password: box.querySelector('#dh-pw').value });
-        if (error) msg(error.message === 'Invalid login credentials' ? 'Email atau password salah.' : error.message);
+        if (error) msg(/invalid login/i.test(error.message) ? 'Email atau password salah.' : /not confirmed/i.test(error.message) ? 'Email belum dikonfirmasi. Klik link di email pendaftaran Anda dulu.' : error.message);
+        else msg('Berhasil masuk, memuat DealHub…', true);
       } else if (mode === 'up') {
         if (!v('dh-name')) { msg('Isi nama lengkap.'); return; }
         const pw = box.querySelector('#dh-pw').value;
         if (pw.length < 8) { msg('Password minimal 8 karakter.'); return; }
         const { data, error } = await sb.auth.signUp({ email: v('dh-email'), password: pw, options: { data: { name: v('dh-name') }, emailRedirectTo: location.origin } });
-        if (error) msg(error.message);
-        else if (!data.session) msg('Akun dibuat. Cek email Anda untuk konfirmasi, lalu masuk.', true);
+        if (error) msg(/already registered|already been registered/i.test(error.message) ? 'Email ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.' : error.message);
+        else if (!data.session && data.user && !(data.user.identities || []).length) msg('Email ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.');
+        else if (!data.session) msg('Akun dibuat. Cek email Anda (juga folder spam) untuk link konfirmasi, lalu masuk.', true);
+        else msg('Akun dibuat, memuat DealHub…', true);
       } else if (mode === 'reset') {
         const { error } = await sb.auth.resetPasswordForEmail(v('dh-email'), { redirectTo: location.origin });
         if (error) msg(error.message); else msg('Link reset password sudah dikirim ke email Anda.', true);
@@ -209,7 +212,7 @@
         const pw = box.querySelector('#dh-pw').value;
         if (pw.length < 8) { msg('Password minimal 8 karakter.'); return; }
         const { error } = await sb.auth.updateUser({ password: pw });
-        if (error) msg(error.message); else { msg('Password tersimpan.', true); setTimeout(() => location.replace(location.origin), 800); }
+        if (error) msg(error.message); else { msg('Password tersimpan, memuat DealHub…', true); history.replaceState(null, '', location.pathname); setTimeout(() => { mode = 'in'; hideAuth(); }, 600); }
       }
     } finally { btn.disabled = false; }
   }
@@ -235,14 +238,24 @@
 
   async function boot() {
     const st = document.createElement('style'); st.textContent = css; document.head.append(st);
+    // Supabase holds its auth lock while this callback runs: any Supabase call made from here
+    // (directly or by the app we wake up) would wait forever. So work is deferred with setTimeout.
+    const recovering = /type=recovery/.test(location.hash + location.search);
+    const start = s => {
+      if (session) return;
+      session = s; addLogout(); resolveReady();
+    };
     sb.auth.onAuthStateChange((ev, s) => {
-      if (ev === 'PASSWORD_RECOVERY') { showAuth('newpw'); return; }
-      if (ev === 'SIGNED_OUT') { location.reload(); return; }
-      if (s && !session) { session = s; hideAuth(); addLogout(); resolveReady(); }
+      setTimeout(() => {
+        if (ev === 'PASSWORD_RECOVERY') { if (s) start(s); showAuth('newpw'); return; }
+        if (ev === 'SIGNED_OUT') { location.reload(); return; }
+        if (s) { if (mode !== 'newpw') hideAuth(); start(s); }
+      }, 0);
     });
     const { data } = await sb.auth.getSession();
-    if (data.session && !session) { session = data.session; addLogout(); resolveReady(); }
-    else if (!data.session) showAuth('in');
+    if (recovering) showAuth('newpw');
+    if (data.session) { if (!recovering) hideAuth(); start(data.session); }
+    else if (!recovering) showAuth('in');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
