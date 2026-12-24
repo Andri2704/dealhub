@@ -94,7 +94,10 @@
   });
   async function myRole() {
     const { data } = await sb.from('docs').select('data').eq('col', 'users').eq('id', session.user.id).maybeSingle();
-    return data?.data?.role || 'none';
+    const r = data?.data?.role || 'none';
+    if (['admin', 'approver', 'presales', 'sales', 'none'].includes(r)) return r;
+    const { data: c } = await sb.from('docs').select('data').eq('col', 'config').eq('id', 'roles').maybeSingle();
+    return (c?.data?.list || []).find(x => x.k === r)?.base || 'none';
   }
   const user = {
     async id() { return session?.user?.id || null; },
@@ -168,6 +171,10 @@
   .dh-card label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#4a5b77;margin-bottom:12px}
   .dh-card input{font:16px Inter,sans-serif;min-height:46px;padding:8px 12px;border:1px solid #d2e2ee;border-radius:8px;color:#0d1b36;background:#fff}
   .dh-card input:focus{outline:3px solid #3eb9c5;outline-offset:1px}
+  .dh-nt{border:0;padding:0;margin:0 0 14px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+  .dh-nt legend{font-size:13px;font-weight:600;color:#4a5b77;padding:0;margin-bottom:6px;width:100%}
+  .dh-card .dh-nt label{flex-direction:row;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:500;color:#0d1b36;cursor:pointer;min-height:32px}
+  .dh-card .dh-nt input{width:18px;height:18px;min-height:0;padding:0;accent-color:#1e4299}
   .dh-pwbox{position:relative;display:block}
   .dh-pwbox input{width:100%;box-sizing:border-box;padding-right:52px}
   .dh-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;border:0;border-radius:6px;background:transparent;color:#4a5b77;cursor:pointer;display:grid;place-items:center}
@@ -219,7 +226,9 @@
       ${mode === 'in' || mode === 'up' ? `<div class="dh-tabs" role="tablist"><button type="button" role="tab" data-m="in" aria-selected="${mode === 'in'}">Masuk</button><button type="button" role="tab" data-m="up" aria-selected="${mode === 'up'}">Daftar</button></div>` : `<p style="margin-top:-6px"><b>${T[mode]}</b></p>`}
       ${mode === 'up' ? '<label>Nama lengkap<input id="dh-name" autocomplete="name" required></label>' : ''}
       ${mode !== 'newpw' ? '<label>Email kantor<input id="dh-email" type="email" autocomplete="email" required></label>' : ''}
+      ${mode === 'up' ? '<label>Nomor WhatsApp<input id="dh-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="mis. 0812 3456 7890"></label>' : ''}
       ${mode === 'in' || mode === 'up' || mode === 'newpw' ? `<label>Password<span class="dh-pwbox"><input id="dh-pw" aria-label="Password" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" minlength="8" required><button type="button" class="dh-eye" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">${EYE}</button></span></label>` : ''}
+      ${mode === 'up' ? '<fieldset class="dh-nt"><legend>Kirim notifikasi DealHub ke</legend><label><input type="checkbox" id="dh-ne" checked> Email</label><label><input type="checkbox" id="dh-nw" checked> WhatsApp</label></fieldset>' : ''}
       <button class="dh-go" type="submit">${{ in: 'Masuk', up: 'Buat akun', reset: 'Kirim link reset', newpw: 'Simpan password', resend: 'Kirim ulang link' }[mode]}</button>
       ${mode === 'in' ? '<button type="button" class="dh-link" data-m="reset">Lupa password?</button> <button type="button" class="dh-link" data-m="resend" style="margin-left:14px">Kirim ulang link konfirmasi</button>' : mode === 'reset' || mode === 'resend' ? '<button type="button" class="dh-link" data-m="in">Kembali ke halaman masuk</button>' : ''}
       ${mode === 'up' ? '<p style="margin:10px 0 0;font-size:13px">Akun baru otomatis terdaftar sebagai <b>Account Manager</b>. Admin DealHub bisa mengubah role Anda, misalnya menjadi Presales atau Approver.</p>' : ''}
@@ -258,9 +267,14 @@
         else msg('Berhasil masuk, memuat DealHub…', true);
       } else if (mode === 'up') {
         if (!v('dh-name')) { msg('Isi nama lengkap.'); return; }
+        let phone = v('dh-phone').replace(/[^\d+]/g, '');
+        if (phone.startsWith('0')) phone = '+62' + phone.slice(1); else if (phone.startsWith('62')) phone = '+' + phone;
+        const nw = box.querySelector('#dh-nw').checked, ne = box.querySelector('#dh-ne').checked;
+        if (phone && !/^\+\d{9,15}$/.test(phone)) { msg('Nomor WhatsApp tidak valid. Contoh: 0812 3456 7890.'); return; }
+        if (nw && !phone) { msg('Isi nomor WhatsApp, atau hapus centang notifikasi WhatsApp.'); return; }
         const pw = box.querySelector('#dh-pw').value;
         if (pw.length < 8) { msg('Password minimal 8 karakter.'); return; }
-        const { data, error } = await sb.auth.signUp({ email: v('dh-email'), password: pw, options: { data: { name: v('dh-name') }, emailRedirectTo: location.origin } });
+        const { data, error } = await sb.auth.signUp({ email: v('dh-email'), password: pw, options: { data: { name: v('dh-name'), phone: phone || null, notify_email: ne, notify_wa: nw && !!phone }, emailRedirectTo: location.origin } });
         if (error) msg(/already registered|already been registered/i.test(error.message) ? 'Email ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.' : error.message);
         else if (!data.session && data.user && !(data.user.identities || []).length) msg('Email ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.');
         else if (!data.session) { thanksEmail = v('dh-email'); mode = 'thanks'; render(); }

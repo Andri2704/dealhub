@@ -352,15 +352,22 @@ td button{min-height:36px}
  </div>
  <section class="md" id="usersSec" style="margin-top:20px">
   <h3>Pengguna &amp; role</h3>
-  <p class="sub">Rekan perlu mendaftar dulu di halaman login DealHub, lalu cari namanya di sini. Daftarkan setiap presales (hubungkan ke nama presales di data) dan setiap approver yang mereview costing dan technical solution.</p>
+  <p class="sub">Pendaftar baru otomatis menjadi Account Manager. Ubah role, nama di data, nomor WhatsApp dan pilihan notifikasi tiap pengguna di sini. Role kustom dibuat di bagian Role di bawah.</p>
   <div class="madd" style="position:relative">
    <div style="flex:2 1 220px;position:relative"><input id="us-q" placeholder="Cari nama atau email rekan" autocomplete="off" aria-label="Cari pengguna" style="width:100%"><div id="us-res" class="res" hidden></div></div>
-   <select id="us-role" aria-label="Role"><option value="presales">Presales</option><option value="sales">Account Manager</option><option value="approver">Approver</option><option value="admin">Admin</option></select>
+   <select id="us-role" aria-label="Role"></select>
    <input id="us-sa" placeholder="Nama presales di data, mis. Rina" list="dl-sa" aria-label="Nama presales">
    <button class="pri" id="us-add" type="button">Tambah</button>
   </div>
   <div class="merr" id="er-us"></div>
   <div id="ul"></div>
+ </section>
+ <section class="md" id="rolesSec" style="margin-top:20px">
+  <h3>Role</h3>
+  <p class="sub">Buat role sesuai struktur tim, misalnya Direktur, Sales Manager atau Project Manager. Setiap role kustom mewarisi hak akses salah satu role dasar, dan aturan ini dijaga langsung di database.</p>
+  <div id="rl"></div>
+  <div class="madd"><input id="rl-n" placeholder="Nama role baru, mis. Direktur" aria-label="Nama role baru"><select id="rl-b" aria-label="Hak akses dasar"></select><button class="pri" id="rl-add" type="button">Tambah role</button></div>
+  <div class="merr" id="er-rl"></div>
  </section>
 </div></main>
 
@@ -368,11 +375,15 @@ td button{min-height:36px}
 .res{position:absolute;left:0;right:0;top:calc(100% + 4px);background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .15);z-index:5;overflow:hidden}
 .res button{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;border-radius:0;text-align:left;padding:8px 12px;font-weight:500}
 .res button small{color:var(--mut)}
-.ur{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.ur{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,.9fr) minmax(0,.9fr) minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
 .ur .nm{display:flex;gap:10px;align-items:center}.ur .nm img{width:32px;height:32px;border-radius:50%}
 .ur .nm small{display:block;color:var(--mut)}
 .ur select,.ur input{min-height:38px;font-size:14px}
 @media(max-width:700px){.ur{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ur .nm{grid-column:1/-1}}
+.ur .nt{display:flex;gap:10px;font-size:13px;white-space:nowrap}.ur .nt label{display:flex;gap:4px;align-items:center;cursor:pointer}.ur .nt input{width:16px;height:16px;min-height:0;accent-color:var(--cob)}
+.rr{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.rr small{color:var(--mut)}.rr .rd{text-align:left;justify-self:start}.rr b{text-align:left}.rr .tag{justify-self:start}.rr button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:700px){.rr{grid-template-columns:minmax(0,1fr) auto}.rr .rd{grid-column:1/-1}}
 .ov{position:fixed;inset:0;background:rgb(8 20 45 / .55);display:flex;justify-content:center;align-items:flex-start;padding:24px 12px;overflow:auto;z-index:20}
 .ov[hidden]{display:none}
 .fm{background:var(--bg);width:min(860px,100%);border-radius:6px;overflow:hidden}
@@ -494,6 +505,12 @@ const mn=k=>M.mods.find(x=>x.k===k)?.n||'';
 const DOCS=[['sol','Technical solution proposal','TS'],['cost','Costing & approval','Cost']];
 const APST={draft:'Belum diajukan',submitted:'Menunggu review',approved:'Disetujui',rejected:'Perlu revisi'};
 const ROLES={admin:'Admin',presales:'Presales',sales:'Account Manager',approver:'Approver',none:'Belum terdaftar'};
+const BASES=['sales','presales','approver','admin'];
+const BASE_DESC={sales:'Kelola opportunity miliknya sebagai account manager',presales:'Kelola opportunity miliknya, ajukan dokumen approval',approver:'Review dan approve dokumen, tidak bisa menghapus',admin:'Semua akses, termasuk master data dan pengguna'};
+let CROLES=[],CONTACTS={};
+const baseOf=k=>BASES.includes(k)?k:(CROLES.find(r=>r.k===k)?.base||'none');
+const roleName=k=>ROLES[k]&&k!=='none'?ROLES[k]:(CROLES.find(r=>r.k===k)?.n||ROLES.none);
+const roleOpts=sel=>[...BASES.map(k=>[k,ROLES[k]]),...CROLES.map(r=>[r.k,r.n])].map(([k,n])=>`<option value="${esc(k)}" ${sel===k?'selected':''}>${esc(n)}</option>`).join('');
 const DEMO={'demo-rina':'Rina','demo-budi':'Budi','demo-andi':'Andi','demo-appr':'Hartono (Approver)','demo-dir':'Direktur (contoh)','demo-admin':'Admin (contoh)'};
 let U=null,ASSETS=null,USERS={},UREADY=false,AS=null,pick=null,ME={id:null,owner:false,edit:false,name:'',avatar:''};
 const KT=['Solution design / BBP draft','Scope, asumsi & batasan','Costing baseline & mandays','Timeline & resource plan','Risiko & open issues','Sesi KT dengan tim project'];
@@ -868,7 +885,7 @@ async function submitAll(oid){
 }
 
 /* roles & approval */
-function role(){if(AS)return AS.role;if(!DB||!UREADY)return 'admin';if(ME.owner||ME.edit)return 'admin';return USERS[ME.id]?.role||'none'}
+function role(){if(AS)return AS.role;if(!DB||!UREADY)return 'admin';if(ME.owner||ME.edit)return 'admin';return baseOf(USERS[ME.id]?.role)}
 function mySa(){return AS?AS.sa||'':USERS[ME.id]?.sa||''}
 const canSim=()=>!DB||ME.owner||ME.edit;
 let lastRole='';
@@ -953,18 +970,24 @@ function renderWho(){
  const cur=AS?(AS.role==='approver'?(AS.id==='demo-dir'?'dir':'approver'):AS.role==='sales'?'a:'+AS.sa:'p:'+AS.sa):'';
  const ams=[...new Set([...(M.sales||[]),...D.map(o=>o.sales),...Object.values(USERS).filter(u=>u.role==='sales').map(u=>u.sa)].filter(Boolean))].sort();
  const nm=ME.name||(DB?(UREADY?'Anda':'Memuat…'):'Mode demo');
- const html=`${ME.avatar?`<img src="${esc(ME.avatar)}" alt="">`:''}<div class="wn"><b>${esc(nm)}</b><span>${esc(AS?'Tampilan '+ROLES[r]+(AS.sa?' '+AS.sa:''):ROLES[r])}</span></div>${canSim()?`<select id="asSel" aria-label="Lihat sebagai"><option value="">Admin</option><option value="approver" ${cur==='approver'?'selected':''}>Lihat sebagai Approver</option><option value="dir" ${cur==='dir'?'selected':''}>Lihat sebagai Direktur (approver L2)</option>${sas.map(n=>`<option value="p:${esc(n)}" ${cur==='p:'+n?'selected':''}>Lihat sebagai Presales ${esc(n)}</option>`).join('')}${ams.map(n=>`<option value="a:${esc(n)}" ${cur==='a:'+n?'selected':''}>Lihat sebagai Account Manager ${esc(n)}</option>`).join('')}</select>`:''}`;
+ const html=`${ME.avatar?`<img src="${esc(ME.avatar)}" alt="">`:''}<div class="wn"><b>${esc(nm)}</b><span>${esc(AS?'Tampilan '+ROLES[r]+(AS.sa?' '+AS.sa:''):(USERS[ME.id]?.role?roleName(USERS[ME.id].role):ROLES[r]))}</span></div>${canSim()?`<select id="asSel" aria-label="Lihat sebagai"><option value="">Admin</option><option value="approver" ${cur==='approver'?'selected':''}>Lihat sebagai Approver</option><option value="dir" ${cur==='dir'?'selected':''}>Lihat sebagai Direktur (approver L2)</option>${sas.map(n=>`<option value="p:${esc(n)}" ${cur==='p:'+n?'selected':''}>Lihat sebagai Presales ${esc(n)}</option>`).join('')}${ams.map(n=>`<option value="a:${esc(n)}" ${cur==='a:'+n?'selected':''}>Lihat sebagai Account Manager ${esc(n)}</option>`).join('')}</select>`:''}`;
  if(html!==whoHtml){whoHtml=html;$('#who').innerHTML=html}
 }
 document.addEventListener('change',e=>{if(e.target.id==='asSel'){const v=e.target.value;AS=v===''?null:v==='approver'?{role:'approver'}:v==='dir'?{role:'approver',id:'demo-dir'}:v.startsWith('a:')?{role:'sales',sa:v.slice(2)}:{role:'presales',sa:v.slice(2)};renderAll()}});
 let ulHtml='';
 function renderUsers(){
  const live=!!(DB&&U&&(ME.owner||ME.edit));
- ['us-q','us-role','us-sa','us-add'].forEach(i=>$('#'+i).disabled=!live);
+ ['us-q','us-role','us-sa','us-add','rl-n','rl-b','rl-add'].forEach(i=>$('#'+i).disabled=!live);
+ const rs=$('#us-role'),cur=rs.value||'sales';if(document.activeElement!==rs){rs.innerHTML=roleOpts(cur);const sb=baseOf(rs.value),sa=$('#us-sa');if(document.activeElement!==sa){sa.disabled=!live||(sb!=='presales'&&sb!=='sales');sa.placeholder=sb==='sales'?'Nama account manager di data, mis. Dimas':sb==='presales'?'Nama presales di data, mis. Rina':'Tidak perlu untuk role ini';sa.setAttribute('list',sb==='sales'?'dl-sales':'dl-sa')}}
+ if(document.activeElement!==$('#rl-b'))$('#rl-b').innerHTML=BASES.map(k=>`<option value="${k}">Akses seperti ${esc(ROLES[k])}</option>`).join('');
  const ids=Object.keys(USERS);
- const html=!live?'<p class="sub" style="margin-top:10px">Pengaturan pengguna hanya bisa dilakukan oleh Admin. Untuk mencoba tampilan tiap role sekarang, pakai pilihan Lihat sebagai di header.</p>':ids.length?ids.map(id=>{const u=USERS[id];return`<div class="ur"><div class="nm"><div><b data-uid="${esc(id)}"></b><small data-ue="${esc(id)}"></small></div></div><select data-ur="${esc(id)}" aria-label="Role">${['presales','sales','approver','admin'].map(x=>`<option value="${x}" ${u.role===x?'selected':''}>${ROLES[x]}</option>`).join('')}</select><input data-us="${esc(id)}" value="${esc(u.sa||'')}" placeholder="${u.role==='sales'?'Nama account manager':'Nama presales'}" list="${u.role==='sales'?'dl-sales':'dl-sa'}" aria-label="Nama di data" ${u.role==='presales'||u.role==='sales'?'':'disabled'}><button class="del" data-udel="${esc(id)}" style="color:var(--red)">Hapus</button></div>`}).join(''):'<p class="sub" style="margin-top:10px">Belum ada pengguna terdaftar. Cari rekan Anda di atas lalu tetapkan role-nya.</p>';
+ const html=!live?'<p class="sub" style="margin-top:10px">Pengaturan pengguna hanya bisa dilakukan oleh Admin. Untuk mencoba tampilan tiap role sekarang, pakai pilihan Lihat sebagai di header.</p>':ids.length?ids.map(id=>{const u=USERS[id],b=baseOf(u.role),c=CONTACTS[id]||{};return`<div class="ur"><div class="nm"><div><b data-uid="${esc(id)}"></b><small data-ue="${esc(id)}"></small></div></div><select data-ur="${esc(id)}" aria-label="Role">${roleOpts(u.role)}</select><input data-us="${esc(id)}" value="${esc(u.sa||'')}" placeholder="${b==='sales'?'Nama account manager':b==='presales'?'Nama presales':'Tidak perlu'}" list="${b==='sales'?'dl-sales':'dl-sa'}" aria-label="Nama di data" ${b==='presales'||b==='sales'?'':'disabled'}><input data-ph="${esc(id)}" value="${esc(c.phone||'')}" placeholder="No. WhatsApp, mis. 0812…" inputmode="tel" aria-label="Nomor WhatsApp"><span class="nt"><label><input type="checkbox" data-ne="${esc(id)}" ${c.email!==false?'checked':''}> Email</label><label><input type="checkbox" data-nw="${esc(id)}" ${c.wa?'checked':''}> WhatsApp</label></span><button class="del" data-udel="${esc(id)}" style="color:var(--red)">Hapus</button></div>`}).join(''):'<p class="sub" style="margin-top:10px">Belum ada pengguna terdaftar.</p>';
  if(html!==ulHtml&&!$('#ul').contains(document.activeElement)){ulHtml=html;$('#ul').innerHTML=html}
+ const used=k=>Object.values(USERS).filter(u=>u.role===k).length;
+ const rh=BASES.map(k=>`<div class="rr"><b>${esc(ROLES[k])}</b><span class="rd"><small>${esc(BASE_DESC[k])}</small></span><span class="tag">Bawaan · ${used(k)} pengguna</span></div>`).join('')+CROLES.map((r,i)=>`<div class="rr"><b>${esc(r.n)}</b><span class="rd"><small>Akses seperti ${esc(ROLES[r.base]||r.base)}: ${esc(BASE_DESC[r.base]||'')}</small></span><span style="display:flex;gap:6px;align-items:center"><span class="tag">${used(r.k)} pengguna</span>${live?`<button class="del" data-rdel="${i}" style="color:var(--red);min-height:36px" ${used(r.k)?'disabled title="Pindahkan dulu penggunanya ke role lain"':''}>Hapus</button>`:''}</span></div>`).join('');
+ if($('#rl').innerHTML!==rh)$('#rl').innerHTML=rh;
 }
+
 async function fillNames(){
  const els=[...document.querySelectorAll('[data-uid]')],ids=[...new Set(els.map(e=>e.dataset.uid).filter(i=>i&&!DEMO[i]))];
  let ps={};if(U&&ids.length){try{ps=await U.profiles(ids)}catch(e){}}
@@ -975,16 +998,37 @@ async function usSearch(q){if(!U)return;const hs=await U.search(q),box=$('#us-re
 $('#us-q').addEventListener('focus',e=>usSearch(e.target.value.trim()));
 $('#us-q').addEventListener('input',e=>{pick=null;usSearch(e.target.value.trim())});
 document.addEventListener('click',e=>{if(!e.target.closest('#us-q,#us-res'))$('#us-res').hidden=true});
-$('#us-role').addEventListener('change',e=>{const v=e.target.value,s=$('#us-sa');s.disabled=v!=='presales'&&v!=='sales';s.placeholder=v==='sales'?'Nama account manager di data, mis. Dimas':'Nama presales di data, mis. Rina';s.setAttribute('list',v==='sales'?'dl-sales':'dl-sa')});
+$('#us-role').addEventListener('change',e=>{const v=baseOf(e.target.value),s=$('#us-sa');s.disabled=v!=='presales'&&v!=='sales';s.placeholder=v==='sales'?'Nama account manager di data, mis. Dimas':'Nama presales di data, mis. Rina';s.setAttribute('list',v==='sales'?'dl-sales':'dl-sa')});
 $('#us-add').addEventListener('click',async()=>{
  const er=$('#er-us'),r=$('#us-role').value,sa=$('#us-sa').value.trim();er.textContent='';
  if(!pick){er.textContent='Pilih pengguna dari hasil pencarian.';return}
- if(r==='presales'&&!sa){er.textContent='Isi nama presales yang dipakai di data opportunity.';return}
- if(r==='sales'&&!sa){er.textContent='Isi nama account manager yang dipakai di data opportunity.';return}
- try{await DB.doc('users/'+pick.id).set({role:r,sa:r==='presales'||r==='sales'?sa:''});pick=null;$('#us-q').value='';$('#us-sa').value=''}catch(e){er.textContent='Gagal menyimpan. Hanya pemilik atau editor aplikasi yang bisa mengatur pengguna.'}
+ const rb=baseOf(r);
+ if(rb==='presales'&&!sa){er.textContent='Isi nama presales yang dipakai di data opportunity.';return}
+ if(rb==='sales'&&!sa){er.textContent='Isi nama account manager yang dipakai di data opportunity.';return}
+ try{await DB.doc('users/'+pick.id).set({role:r,sa:rb==='presales'||rb==='sales'?sa:''});pick=null;$('#us-q').value='';$('#us-sa').value=''}catch(e){er.textContent='Gagal menyimpan. Hanya pemilik atau editor aplikasi yang bisa mengatur pengguna.'}
 });
-$('#ul').addEventListener('change',async e=>{const t=e.target,id=t.dataset.ur||t.dataset.us;if(!id||!DB)return;const u={...USERS[id]};if(t.dataset.ur){u.role=t.value;if(u.role!=='presales'&&u.role!=='sales')u.sa=''}else u.sa=t.value.trim();try{await DB.doc('users/'+id).set(u)}catch(x){$('#er-us').textContent='Gagal menyimpan perubahan.'}});
+const normPhone=v=>{v=String(v||'').replace(/[^\d+]/g,'');if(v.startsWith('0'))v='+62'+v.slice(1);else if(v.startsWith('62'))v='+'+v;return v};
+$('#ul').addEventListener('change',async e=>{const t=e.target,cid=t.dataset.ph||t.dataset.ne||t.dataset.nw;
+ if(cid){if(!DB)return;const c={phone:null,email:true,wa:false,...(CONTACTS[cid]||{})};
+  if(t.dataset.ph){const p=normPhone(t.value);if(p&&!/^\+\d{9,15}$/.test(p)){$('#er-us').textContent='Nomor WhatsApp tidak valid. Contoh: 0812 3456 7890.';return}c.phone=p||null;t.value=p}
+  if(t.dataset.ne)c.email=t.checked;if(t.dataset.nw)c.wa=t.checked;
+  if(c.wa&&!c.phone){$('#er-us').textContent='Isi nomor WhatsApp dulu sebelum mengaktifkan notifikasi WhatsApp.';t.checked=false;return}
+  $('#er-us').textContent='';try{await DB.doc('contacts/'+cid).set(c)}catch(x){$('#er-us').textContent='Gagal menyimpan kontak.'}return}
+ const id=t.dataset.ur||t.dataset.us;if(!id||!DB)return;const u={...USERS[id]};if(t.dataset.ur){u.role=t.value;const b=baseOf(u.role);if(b!=='presales'&&b!=='sales')u.sa=''}else u.sa=t.value.trim();try{await DB.doc('users/'+id).set(u)}catch(x){$('#er-us').textContent='Gagal menyimpan perubahan.'}});
 $('#ul').addEventListener('click',async e=>{const b=e.target.closest('[data-udel]');if(!b)return;if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Yakin?';return}try{await DB.doc('users/'+b.dataset.udel).delete()}catch(x){$('#er-us').textContent='Gagal menghapus.'}});
+
+/* custom roles */
+async function saveRoles(list){try{await DB.doc('config/roles').set({list});$('#er-rl').textContent=''}catch(e){$('#er-rl').textContent='Gagal menyimpan role. Hanya Admin yang bisa mengatur role.'}}
+$('#rl-add').addEventListener('click',()=>{
+ const n=$('#rl-n').value.trim(),b=$('#rl-b').value,er=$('#er-rl');er.textContent='';
+ if(!n){er.textContent='Isi nama role.';return}
+ if([...Object.values(ROLES),...CROLES.map(r=>r.n)].some(x=>x.toLowerCase()===n.toLowerCase())){er.textContent='Nama role sudah ada.';return}
+ let k='r_'+n.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40);if(k==='r_')k='r_role';
+ while(CROLES.some(r=>r.k===k))k+='_2';
+ saveRoles([...CROLES,{k,n,base:b}]);$('#rl-n').value='';
+});
+$('#rl-n').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('#rl-add').click()}});
+$('#rl').addEventListener('click',e=>{const b=e.target.closest('[data-rdel]');if(!b||b.disabled)return;if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Yakin?';return}saveRoles(CROLES.filter((r,i)=>i!==+b.dataset.rdel))});
 
 /* data */
 function preview(){if(ready)return;ready=true;D=structuredClone(SAMPLE);renderAll()}
@@ -996,6 +1040,8 @@ renderAll();
  (async()=>{U=await window.claude.use('user');if(U){const m=await U.me();ME={id:m.id,owner:m.isOwner,edit:m.canEdit,name:m.name,avatar:m.avatarUrl}}UREADY=true;renderAll()})();
  (async()=>{ASSETS=await window.claude.use('assets');renderAll()})();
  db.collection('users').onSnapshot(s=>{USERS={};s.docs.forEach(d=>USERS[d.id]=d.data());renderAll()},()=>{});
+ db.doc('config/roles').onSnapshot(s=>{CROLES=(s.exists&&Array.isArray(s.data()?.list)?s.data().list:[]).filter(r=>r&&r.k&&r.n&&BASES.includes(r.base));renderAll()},()=>{});
+ db.collection('contacts').onSnapshot(s=>{CONTACTS={};s.docs.forEach(d=>CONTACTS[d.id]=d.data());renderAll()},()=>{});
  db.doc('config/master').onSnapshot(s=>{if(s.exists)applyM(s.data())},()=>{});
  db.collection('opps').onSnapshot(s=>{clearTimeout(tm);DB=db;ready=true;D=s.docs.map(d=>({...d.data(),id:d.id}));renderAll()},()=>{clearTimeout(tm);preview()});
 })();
