@@ -222,9 +222,14 @@
       const st = document.createElement('style'); st.textContent = css; document.head.append(st);
       box = document.createElement('div'); box.className = 'dh-auth'; document.body.append(box);
     }
-    box.hidden = false; render();
+    box.hidden = false;
+    [...document.body.children].forEach(el => { if (el !== box && el.tagName !== 'SCRIPT') el.inert = true; });
+    render();
   }
-  function hideAuth() { if (box) box.hidden = true; }
+  function hideAuth() {
+    if (box) box.hidden = true;
+    [...document.body.children].forEach(el => { el.inert = false; });
+  }
   function addLogout() {
     const add = () => {
       const brand = document.querySelector('.brand');
