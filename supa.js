@@ -4,6 +4,13 @@
   const SB_URL = 'https://auxqeblnkagpygchiggw.supabase.co';
   const SB_KEY = 'sb_publishable_S_WmFPMDBVIozMLfvEFDnA_i0Pjw9FZ';
   const LANDING = location.hash + location.search;
+  const LP = new URLSearchParams(location.hash.slice(1) + '&' + location.search.slice(1));
+  const LINK_ERR = LP.get('error_code') || LP.get('error') || '';
+  document.documentElement.classList.add('dh-wait');
+  { const st = document.createElement('style');
+    st.textContent = 'html.dh-wait body>*:not(.dh-auth){visibility:hidden}html.dh-wait body{background:linear-gradient(105deg,#1f93a8 0%,#2f86c8 32%,#3b58a7 66%,#1b3f96 100%);min-height:100vh}';
+    document.head.append(st); }
+  const unwait = () => document.documentElement.classList.remove('dh-wait');
   const sb = window.supabase.createClient(SB_URL, SB_KEY);
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -197,7 +204,7 @@
   }
   function render() {
     if (mode === 'thanks' || mode === 'welcome') return renderThanks();
-    const T = { in: 'Masuk', up: 'Daftar', reset: 'Lupa password', newpw: 'Password baru' };
+    const T = { in: 'Masuk', up: 'Daftar', reset: 'Lupa password', newpw: 'Password baru', resend: 'Kirim ulang link konfirmasi' };
     box.innerHTML = `<form class="dh-card" novalidate>
       <img src="logo.png" alt="TMS">
       <h1>DealHub</h1>
@@ -206,8 +213,8 @@
       ${mode === 'up' ? '<label>Nama lengkap<input id="dh-name" autocomplete="name" required></label>' : ''}
       ${mode !== 'newpw' ? '<label>Email kantor<input id="dh-email" type="email" autocomplete="email" required></label>' : ''}
       ${mode === 'in' || mode === 'up' || mode === 'newpw' ? `<label>Password<input id="dh-pw" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" minlength="8" required></label>` : ''}
-      <button class="dh-go" type="submit">${{ in: 'Masuk', up: 'Buat akun', reset: 'Kirim link reset', newpw: 'Simpan password' }[mode]}</button>
-      ${mode === 'in' ? '<button type="button" class="dh-link" data-m="reset">Lupa password?</button>' : mode === 'reset' ? '<button type="button" class="dh-link" data-m="in">Kembali ke halaman masuk</button>' : ''}
+      <button class="dh-go" type="submit">${{ in: 'Masuk', up: 'Buat akun', reset: 'Kirim link reset', newpw: 'Simpan password', resend: 'Kirim ulang link' }[mode]}</button>
+      ${mode === 'in' ? '<button type="button" class="dh-link" data-m="reset">Lupa password?</button> <button type="button" class="dh-link" data-m="resend" style="margin-left:14px">Kirim ulang link konfirmasi</button>' : mode === 'reset' || mode === 'resend' ? '<button type="button" class="dh-link" data-m="in">Kembali ke halaman masuk</button>' : ''}
       ${mode === 'up' ? '<p style="margin:10px 0 0;font-size:13px">Akun baru otomatis terdaftar sebagai <b>Account Manager</b>. Admin DealHub bisa mengubah role Anda, misalnya menjadi Presales atau Approver.</p>' : ''}
       <div class="dh-msg" id="dh-msg" role="status"></div>
     </form>`;
@@ -216,7 +223,12 @@
     f.onsubmit = submit;
     (f.querySelector('input') || f.querySelector('button')).focus();
   }
-  const msg = (t, ok) => { const m = box.querySelector('#dh-msg'); m.textContent = t; m.className = 'dh-msg ' + (ok ? 'ok' : 'err'); };
+  const human = m => /rate limit/i.test(m) ? 'Batas pengiriman email tercapai. Coba lagi sekitar 1 jam lagi, atau hubungi admin DealHub.'
+    : /only request this after/i.test(m) ? 'Tunggu sekitar 1 menit sebelum mencoba lagi.'
+    : /password should be|weak password/i.test(m) ? 'Password terlalu lemah. Pakai minimal 8 karakter dengan kombinasi huruf dan angka.'
+    : /invalid.*email|unable to validate email/i.test(m) ? 'Format email tidak valid.'
+    : m;
+  const msg = (t, ok) => { const m = box.querySelector('#dh-msg'); m.textContent = ok ? t : human(t); m.className = 'dh-msg ' + (ok ? 'ok' : 'err'); };
   async function submit(e) {
     e.preventDefault();
     const v = id => (box.querySelector('#' + id)?.value || '').trim();
@@ -235,6 +247,9 @@
         else if (!data.session && data.user && !(data.user.identities || []).length) msg('Email ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.');
         else if (!data.session) { thanksEmail = v('dh-email'); mode = 'thanks'; render(); }
         else { mode = 'welcome'; render(); }
+      } else if (mode === 'resend') {
+        const { error } = await sb.auth.resend({ type: 'signup', email: v('dh-email'), options: { emailRedirectTo: location.origin } });
+        if (error) msg(error.message); else msg('Link konfirmasi baru sudah dikirim. Cek email Anda, juga folder spam.', true);
       } else if (mode === 'reset') {
         const { error } = await sb.auth.resetPasswordForEmail(v('dh-email'), { redirectTo: location.origin });
         if (error) msg(error.message); else msg('Link reset password sudah dikirim ke email Anda.', true);
@@ -252,11 +267,12 @@
       const st = document.createElement('style'); st.textContent = css; document.head.append(st);
       box = document.createElement('div'); box.className = 'dh-auth'; document.body.append(box);
     }
-    box.hidden = false;
+    box.hidden = false; unwait();
     [...document.body.children].forEach(el => { if (el !== box && el.tagName !== 'SCRIPT') el.inert = true; });
     render();
   }
   function hideAuth() {
+    unwait();
     if (box) box.hidden = true;
     [...document.body.children].forEach(el => { el.inert = false; });
   }
@@ -288,11 +304,20 @@
         if (s) { if (mode !== 'newpw' && mode !== 'welcome' && mode !== 'thanks') hideAuth(); start(s); }
       }, 0);
     });
+    setTimeout(() => { if (!session && (!box || box.hidden)) showAuth('in'); }, 8000);
     const { data } = await sb.auth.getSession();
     if (recovering) showAuth('newpw');
     else if (confirmedSignup && data.session) { showAuth('welcome'); history.replaceState(null, '', location.pathname); }
     if (data.session) { if (!recovering && !confirmedSignup) hideAuth(); start(data.session); }
-    else if (!recovering) showAuth('in');
+    else if (!recovering) {
+      showAuth('in');
+      if (LINK_ERR) {
+        history.replaceState(null, '', location.pathname);
+        msg(/expired|otp/i.test(LINK_ERR)
+          ? 'Link di email sudah pernah dipakai atau kedaluwarsa. Kalau Anda sudah pernah mengklik link konfirmasi, akun Anda sudah aktif: silakan masuk. Kalau belum, klik Kirim ulang link konfirmasi.'
+          : 'Link di email tidak valid. Silakan masuk, atau klik Kirim ulang link konfirmasi.');
+      }
+    }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
