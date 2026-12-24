@@ -178,7 +178,7 @@
       ${mode === 'in' || mode === 'up' || mode === 'newpw' ? `<label>Password<input id="dh-pw" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" minlength="8" required></label>` : ''}
       <button class="dh-go" type="submit">${{ in: 'Masuk', up: 'Buat akun', reset: 'Kirim link reset', newpw: 'Simpan password' }[mode]}</button>
       ${mode === 'in' ? '<button type="button" class="dh-link" data-m="reset">Lupa password?</button>' : mode === 'reset' ? '<button type="button" class="dh-link" data-m="in">Kembali ke halaman masuk</button>' : ''}
-      ${mode === 'up' ? '<p style="margin:10px 0 0;font-size:13px">Setelah mendaftar, admin DealHub perlu memberi role Anda (Presales, Account Manager atau Approver).</p>' : ''}
+      ${mode === 'up' ? '<p style="margin:10px 0 0;font-size:13px">Akun baru otomatis terdaftar sebagai <b>Account Manager</b>. Admin DealHub bisa mengubah role Anda, misalnya menjadi Presales atau Approver.</p>' : ''}
       <div class="dh-msg" id="dh-msg" role="status"></div>
     </form>`;
     const f = box.querySelector('form');
@@ -203,8 +203,8 @@
         const { data, error } = await sb.auth.signUp({ email: v('dh-email'), password: pw, options: { data: { name: v('dh-name') }, emailRedirectTo: location.origin } });
         if (error) msg(/already registered|already been registered/i.test(error.message) ? 'Email ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.' : error.message);
         else if (!data.session && data.user && !(data.user.identities || []).length) msg('Email ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.');
-        else if (!data.session) msg('Akun dibuat. Cek email Anda (juga folder spam) untuk link konfirmasi, lalu masuk.', true);
-        else msg('Akun dibuat, memuat DealHub…', true);
+        else if (!data.session) msg('Akun dibuat sebagai Account Manager. Cek email Anda (juga folder spam) untuk link konfirmasi, lalu masuk.', true);
+        else msg('Akun dibuat sebagai Account Manager, memuat DealHub…', true);
       } else if (mode === 'reset') {
         const { error } = await sb.auth.resetPasswordForEmail(v('dh-email'), { redirectTo: location.origin });
         if (error) msg(error.message); else msg('Link reset password sudah dikirim ke email Anda.', true);
