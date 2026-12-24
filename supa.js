@@ -3,6 +3,7 @@
 (() => {
   const SB_URL = 'https://auxqeblnkagpygchiggw.supabase.co';
   const SB_KEY = 'sb_publishable_S_WmFPMDBVIozMLfvEFDnA_i0Pjw9FZ';
+  const LANDING = location.hash + location.search;
   const sb = window.supabase.createClient(SB_URL, SB_KEY);
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -164,9 +165,38 @@
   .dh-go:disabled{opacity:.6}
   .dh-link{background:none;border:0;color:#1e4299;font:600 14px Inter,sans-serif;cursor:pointer;padding:8px 0;margin-top:6px}
   .dh-msg{font-size:14px;margin-top:12px;min-height:20px}.dh-msg.err{color:#d1243a}.dh-msg.ok{color:#0b7d48}
+  .dh-ok{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;margin:4px 0 16px;background:linear-gradient(135deg,#3eb9c5,#1e4299)}
+  .dh-ok svg{width:30px;height:30px}
+  .dh-steps{list-style:none;padding:0;margin:4px 0 20px;display:grid;gap:10px}
+  .dh-steps li{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start;font-size:14px;color:#0d1b36}
+  .dh-steps li span{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;background:#eef6fb;color:#1e4299}
+  .dh-steps li.done span{background:#1f9e8f;color:#fff}
+  .dh-steps b{display:block}.dh-steps small{color:#4a5b77;font-size:13px}
   .dh-out{margin-left:8px;min-height:32px!important;padding:0 12px!important;border-radius:99px!important;font-size:13px!important;background:rgb(255 255 255 / .16)!important;color:#fff!important;border:1px solid rgb(255 255 255 / .4)!important}`;
   let mode = 'in', box;
+  let thanksEmail = '';
+  function renderThanks() {
+    const confirmed = mode === 'welcome';
+    const tick = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    const step = (n, done, t, d) => `<li class="${done ? 'done' : ''}"><span>${done ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-label="selesai"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : n}</span><div><b>${t}</b><small>${d}</small></div></li>`;
+    box.innerHTML = `<div class="dh-card" role="dialog" aria-labelledby="dh-ty">
+      <img src="logo.png" alt="TMS">
+      <div class="dh-ok">${tick}</div>
+      <h1 id="dh-ty">Terima kasih telah mendaftar di DealHub</h1>
+      <p>${confirmed ? 'Email Anda sudah terkonfirmasi. Akun Anda siap dipakai.' : `Akun Anda sudah dibuat${thanksEmail ? ' untuk <b>' + esc(thanksEmail) + '</b>' : ''}. Tinggal satu langkah lagi.`}</p>
+      <ol class="dh-steps">
+        ${step(1, true, 'Akun dibuat', 'Terdaftar sebagai Account Manager.')}
+        ${step(2, confirmed, 'Konfirmasi email', confirmed ? 'Email sudah terkonfirmasi.' : 'Klik link di email dari DealHub. Cek juga folder spam.')}
+        ${step(3, false, 'Mulai pakai DealHub', 'Admin dapat mengubah role Anda menjadi Presales atau Approver bila perlu.')}
+      </ol>
+      <button class="dh-go" type="button" id="dh-next">${confirmed ? 'Masuk ke DealHub' : 'Kembali ke halaman masuk'}</button>
+    </div>`;
+    const b = box.querySelector('#dh-next');
+    b.onclick = () => { if (confirmed) { mode = 'in'; hideAuth(); } else { mode = 'in'; render(); } };
+    b.focus();
+  }
   function render() {
+    if (mode === 'thanks' || mode === 'welcome') return renderThanks();
     const T = { in: 'Masuk', up: 'Daftar', reset: 'Lupa password', newpw: 'Password baru' };
     box.innerHTML = `<form class="dh-card" novalidate>
       <img src="logo.png" alt="TMS">
@@ -203,8 +233,8 @@
         const { data, error } = await sb.auth.signUp({ email: v('dh-email'), password: pw, options: { data: { name: v('dh-name') }, emailRedirectTo: location.origin } });
         if (error) msg(/already registered|already been registered/i.test(error.message) ? 'Email ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.' : error.message);
         else if (!data.session && data.user && !(data.user.identities || []).length) msg('Email ini sudah terdaftar. Silakan masuk, atau pakai Lupa password.');
-        else if (!data.session) msg('Akun dibuat sebagai Account Manager. Cek email Anda (juga folder spam) untuk link konfirmasi, lalu masuk.', true);
-        else msg('Akun dibuat sebagai Account Manager, memuat DealHub…', true);
+        else if (!data.session) { thanksEmail = v('dh-email'); mode = 'thanks'; render(); }
+        else { mode = 'welcome'; render(); }
       } else if (mode === 'reset') {
         const { error } = await sb.auth.resetPasswordForEmail(v('dh-email'), { redirectTo: location.origin });
         if (error) msg(error.message); else msg('Link reset password sudah dikirim ke email Anda.', true);
@@ -245,7 +275,8 @@
     const st = document.createElement('style'); st.textContent = css; document.head.append(st);
     // Supabase holds its auth lock while this callback runs: any Supabase call made from here
     // (directly or by the app we wake up) would wait forever. So work is deferred with setTimeout.
-    const recovering = /type=recovery/.test(location.hash + location.search);
+    const recovering = /type=recovery/.test(LANDING);
+    const confirmedSignup = /type=(signup|email)/.test(LANDING);
     const start = s => {
       if (session) return;
       session = s; addLogout(); resolveReady();
@@ -254,12 +285,13 @@
       setTimeout(() => {
         if (ev === 'PASSWORD_RECOVERY') { if (s) start(s); showAuth('newpw'); return; }
         if (ev === 'SIGNED_OUT') { location.reload(); return; }
-        if (s) { if (mode !== 'newpw') hideAuth(); start(s); }
+        if (s) { if (mode !== 'newpw' && mode !== 'welcome' && mode !== 'thanks') hideAuth(); start(s); }
       }, 0);
     });
     const { data } = await sb.auth.getSession();
     if (recovering) showAuth('newpw');
-    if (data.session) { if (!recovering) hideAuth(); start(data.session); }
+    else if (confirmedSignup && data.session) { showAuth('welcome'); history.replaceState(null, '', location.pathname); }
+    if (data.session) { if (!recovering && !confirmedSignup) hideAuth(); start(data.session); }
     else if (!recovering) showAuth('in');
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
