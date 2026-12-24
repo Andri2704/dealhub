@@ -168,6 +168,11 @@
   .dh-card label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:#4a5b77;margin-bottom:12px}
   .dh-card input{font:16px Inter,sans-serif;min-height:46px;padding:8px 12px;border:1px solid #d2e2ee;border-radius:8px;color:#0d1b36;background:#fff}
   .dh-card input:focus{outline:3px solid #3eb9c5;outline-offset:1px}
+  .dh-pwbox{position:relative;display:block}
+  .dh-pwbox input{width:100%;box-sizing:border-box;padding-right:52px}
+  .dh-eye{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:44px;height:40px;border:0;border-radius:6px;background:transparent;color:#4a5b77;cursor:pointer;display:grid;place-items:center}
+  .dh-eye:hover{color:#1e4299;background:#eef6fb}
+  .dh-eye:focus-visible{outline:3px solid #3eb9c5;outline-offset:1px}
   .dh-go{width:100%;min-height:48px;border:0;border-radius:8px;background:#1e4299;color:#fff;font:600 16px Inter,sans-serif;cursor:pointer;margin-top:4px}
   .dh-go:disabled{opacity:.6}
   .dh-link{background:none;border:0;color:#1e4299;font:600 14px Inter,sans-serif;cursor:pointer;padding:8px 0;margin-top:6px}
@@ -181,6 +186,8 @@
   .dh-steps b{display:block}.dh-steps small{color:#4a5b77;font-size:13px}
   .dh-out{margin-left:8px;min-height:32px!important;padding:0 12px!important;border-radius:99px!important;font-size:13px!important;background:rgb(255 255 255 / .16)!important;color:#fff!important;border:1px solid rgb(255 255 255 / .4)!important}`;
   let mode = 'in', box;
+  const EYE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.9 0 3.6-.6 5-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
   let thanksEmail = '';
   function renderThanks() {
     const confirmed = mode === 'welcome';
@@ -212,7 +219,7 @@
       ${mode === 'in' || mode === 'up' ? `<div class="dh-tabs" role="tablist"><button type="button" role="tab" data-m="in" aria-selected="${mode === 'in'}">Masuk</button><button type="button" role="tab" data-m="up" aria-selected="${mode === 'up'}">Daftar</button></div>` : `<p style="margin-top:-6px"><b>${T[mode]}</b></p>`}
       ${mode === 'up' ? '<label>Nama lengkap<input id="dh-name" autocomplete="name" required></label>' : ''}
       ${mode !== 'newpw' ? '<label>Email kantor<input id="dh-email" type="email" autocomplete="email" required></label>' : ''}
-      ${mode === 'in' || mode === 'up' || mode === 'newpw' ? `<label>Password<input id="dh-pw" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" minlength="8" required></label>` : ''}
+      ${mode === 'in' || mode === 'up' || mode === 'newpw' ? `<label>Password<span class="dh-pwbox"><input id="dh-pw" type="password" autocomplete="${mode === 'in' ? 'current-password' : 'new-password'}" minlength="8" required><button type="button" class="dh-eye" aria-label="Tampilkan password" aria-pressed="false" title="Tampilkan password">${EYE}</button></span></label>` : ''}
       <button class="dh-go" type="submit">${{ in: 'Masuk', up: 'Buat akun', reset: 'Kirim link reset', newpw: 'Simpan password', resend: 'Kirim ulang link' }[mode]}</button>
       ${mode === 'in' ? '<button type="button" class="dh-link" data-m="reset">Lupa password?</button> <button type="button" class="dh-link" data-m="resend" style="margin-left:14px">Kirim ulang link konfirmasi</button>' : mode === 'reset' || mode === 'resend' ? '<button type="button" class="dh-link" data-m="in">Kembali ke halaman masuk</button>' : ''}
       ${mode === 'up' ? '<p style="margin:10px 0 0;font-size:13px">Akun baru otomatis terdaftar sebagai <b>Account Manager</b>. Admin DealHub bisa mengubah role Anda, misalnya menjadi Presales atau Approver.</p>' : ''}
@@ -221,6 +228,16 @@
     const f = box.querySelector('form');
     f.querySelectorAll('[data-m]').forEach(b => (b.onclick = () => { mode = b.dataset.m; render(); }));
     f.onsubmit = submit;
+    const eye = f.querySelector('.dh-eye');
+    if (eye) eye.onclick = () => {
+      const i = f.querySelector('#dh-pw'), show = i.type === 'password';
+      i.type = show ? 'text' : 'password';
+      eye.innerHTML = show ? EYE_OFF : EYE;
+      eye.setAttribute('aria-pressed', String(show));
+      const t = show ? 'Sembunyikan password' : 'Tampilkan password';
+      eye.setAttribute('aria-label', t); eye.title = t;
+      i.focus();
+    };
     (f.querySelector('input') || f.querySelector('button')).focus();
   }
   const human = m => /rate limit/i.test(m) ? 'Batas pengiriman email tercapai. Coba lagi sekitar 1 jam lagi, atau hubungi admin DealHub.'
@@ -233,6 +250,7 @@
     e.preventDefault();
     const v = id => (box.querySelector('#' + id)?.value || '').trim();
     const btn = box.querySelector('.dh-go'); btn.disabled = true;
+    const pwi = box.querySelector('#dh-pw'); if (pwi && pwi.type === 'text') box.querySelector('.dh-eye')?.click();
     try {
       if (mode === 'in') {
         const { error } = await sb.auth.signInWithPassword({ email: v('dh-email'), password: box.querySelector('#dh-pw').value });
